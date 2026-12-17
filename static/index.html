@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Analizer Płytki Stykowej AI — Kamera 1080p60, Arduino Uno &amp; ESP32</title>
+  <meta name="description" content="Wizyjny analizer płytki stykowej 830 pól z AI dla zestawu Arduino Uno R3 i ESP32: rozpoznawanie elementów z kamery 1080p 60 FPS, asystent głosowy PL, walidacja DRC i interaktywny schemat połączeń." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%231fbcc0'/%3E%3Ctext x='32' y='40' font-family='monospace' font-size='24' font-weight='700' text-anchor='middle' fill='%230b1115'%3E830%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css?v=3" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">830</div>
+      <div class="brand-titles">
+        <h1>Analizer Płytki Stykowej AI</h1>
+        <p class="brand-subtitle">Wizja 1080p 60 FPS · Zestaw RFID UNO &amp; ESP32 · Asystent Głosowy PL</p>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <div class="control-group">
+        <span class="control-label">Płytka MCU</span>
+        <select id="select-mcu" aria-label="Wybór płytki mikrokontrolera">
+          <option value="arduino_uno_r3">Arduino Uno R3 (5V)</option>
+          <option value="esp32_devkit_v1">ESP32 DevKit V1 (3.3V)</option>
+        </select>
+      </div>
+
+      <button type="button" id="btn-voice-toggle" class="btn btn-sm" title="Włącz lub wyłącz polski głos AI">
+        <span id="voice-dot" class="status-dot"></span>
+        <span id="voice-label">Głos AI: WŁ.</span>
+      </button>
+
+      <button type="button" id="btn-repeat-speech" class="btn btn-sm" title="Odczytaj ostatnią odpowiedź AI na głos">
+        Powtórz głos
+      </button>
+
+      <button type="button" id="btn-open-settings" class="btn btn-sm">
+        Silnik AI: <strong id="active-backend-label">Lokalny CV+ML</strong>
+      </button>
+    </div>
+  </header>
+
+  <main class="workbench">
+    <!-- LEFT COLUMN: 1080p60 Camera Vision & Component Show-to-Camera Scanner -->
+    <section class="panel" aria-labelledby="camera-panel-heading">
+      <div class="panel-header">
+        <h2 id="camera-panel-heading" class="panel-title">Podgląd Kamery i Detekcja Obiektów</h2>
+        <div style="display:flex; gap:0.45rem; align-items:center;">
+          <span id="camera-spec-badge" class="mono-badge">Tryb testowy / Kamera gotowa</span>
+          <button type="button" id="btn-start-camera" class="btn btn-sm btn-primary">Uruchom kamerę 1080p60</button>
+        </div>
+      </div>
+
+      <div class="viewport-wrap" id="viewport-wrap">
+        <video id="camera-video" class="hidden" autoplay playsinline muted></video>
+        <img id="preview-image" alt="Podgląd analizowanego układu na płytce stykowej" />
+        <canvas id="overlay-canvas"></canvas>
+        <div class="reticle-hint">
+          <span id="viewport-status-text">Pokaż element do obiektywu lub skieruj kamerę na płytkę stykową (skrót: Spacja).</span>
+          <span id="detection-count-badge" class="mono-badge">0 obiektów</span>
+        </div>
+      </div>
+
+      <div class="camera-actions">
+        <button type="button" id="btn-identify-component" class="btn btn-copper">
+          Pokaż element do kamery (Rozpoznaj)
+        </button>
+        <button type="button" id="btn-analyze-board" class="btn btn-primary">
+          Analizuj całą płytkę stykową
+        </button>
+      </div>
+
+      <div class="camera-toolbar">
+        <div style="display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap;">
+          <select id="select-camera-device" aria-label="Wybór kamery USB" style="max-width:210px;">
+            <option value="">Domyślna kamera 1080p</option>
+          </select>
+          <label style="font-size:0.8rem; color:var(--ink-secondary); display:inline-flex; align-items:center; gap:0.35rem; cursor:pointer;">
+            <input type="checkbox" id="chk-autoscan" />
+            Auto-analiza na żywo (co 3.5 s)
+          </label>
+        </div>
+
+        <div>
+          <input type="file" id="file-upload-input" accept="image/*" style="display:none;" />
+          <button type="button" id="btn-upload-photo" class="btn btn-sm">Wgraj zdjęcie z dysku</button>
+        </div>
+      </div>
+
+      <!-- Few-shot live camera ML training bar -->
+      <div class="teach-bar">
+        <span class="control-label">Doucz ML:</span>
+        <select id="select-teach-component" aria-label="Wybierz element do douczenia modelu ML"></select>
+        <button type="button" id="btn-teach-ml" class="btn btn-sm" title="Zapisz bieżący kadr w lokalnym modelu Machine Learning">
+          Dodaj próbkę z kadru
+        </button>
+      </div>
+
+      <!-- Quick Sample Scenes & Handheld Demos from User's Exact Kit -->
+      <div class="samples-strip">
+        <div class="samples-label">
+          <span>Szybki test (Twoje zdjęcia płytki oraz symulacja pokazania elementu do kamery):</span>
+        </div>
+        <div id="samples-chip-container" class="chip-row"></div>
+      </div>
+    </section>
+
+    <!-- RIGHT COLUMN: Component Info Card, Conversational AI Planner, Interactive 830 Breadboard SVG & Catalog -->
+    <section class="panel" aria-label="Panel asystenta AI i schematu płytki stykowej">
+      <nav class="tab-nav" role="tablist">
+        <button type="button" id="tab-btn-assistant" class="tab-btn active" role="tab" aria-selected="true" data-tab="assistant">
+          1. Element &amp; Czat AI
+        </button>
+        <button type="button" id="tab-btn-schematic" class="tab-btn" role="tab" aria-selected="false" data-tab="schematic">
+          2. Schemat Płytki 830
+        </button>
+        <button type="button" id="tab-btn-catalog" class="tab-btn" role="tab" aria-selected="false" data-tab="catalog">
+          3. Katalog (43) &amp; USB
+        </button>
+      </nav>
+
+      <!-- TAB 1: Recognized Component Info Card + Conversational AI -->
+      <div id="tab-pane-assistant" class="tab-pane active" role="tabpanel">
+        <div id="component-inspector-container"></div>
+
+        <div id="quick-prompts-row" class="chip-row" style="margin-bottom:0.75rem;"></div>
+
+        <div id="chat-log" class="chat-log" aria-live="polite">
+          <div class="msg msg-ai">
+            Cześć! Uruchom swoją kamerę 1080p 60 FPS (lub kliknij jedną ze scen poniżej podglądu).<br />
+            • Kliknij <strong>„Pokaż element do kamery”</strong>, gdy trzymasz w dłoni czujnik, diodę, serwo albo płytkę — rozpoznam go, wyświetlę jego wyprowadzenia i powiem na głos co to jest.<br />
+            • Napisz poniżej <strong>co chcesz z nim zrobić</strong>, a rozrysuję Ci krok po kroku w które otwory na płytce stykowej 830 go wpiąć!
+          </div>
+        </div>
+
+        <form id="chat-form" class="chat-form">
+          <button type="button" id="btn-mic-stt" class="btn" title="Powiedz głosowo po polsku co chcesz podłączyć">
+            Mikrofon
+          </button>
+          <input
+            type="text"
+            id="chat-input"
+            placeholder="Napisz co chcesz zbudować z tym elementem (np. steruj jasnością zielonej diody potencjometrem)..."
+            autocomplete="off"
+          />
+          <button type="submit" id="btn-send-chat" class="btn btn-primary">Pokaż jak podłączyć</button>
+        </form>
+      </div>
+
+      <!-- TAB 2: Interactive 830-Tie-Point Breadboard Wiring Diagram + DRC + Arduino Code -->
+      <div id="tab-pane-schematic" class="tab-pane" role="tabpanel">
+        <div id="drc-status-bar" class="drc-bar ok">
+          <span id="drc-status-text">Walidator DRC gotowy — wygeneruj plan podłączenia w czacie lub kliknij projekt na karcie elementu.</span>
+          <span id="plan-mcu-badge" class="mono-badge">Arduino Uno R3</span>
+        </div>
+
+        <div class="step-controls">
+          <div style="display:flex; gap:0.4rem; align-items:center; flex-wrap:wrap;">
+            <button type="button" id="btn-step-all" class="btn btn-sm">Pokaż wszystkie przewody</button>
+            <button type="button" id="btn-step-prev" class="btn btn-sm">&larr; Poprzedni</button>
+            <button type="button" id="btn-step-next" class="btn btn-sm btn-primary">Następny krok (z głosem) &rarr;</button>
+          </div>
+          <span id="step-counter-badge" class="mono-badge">Wszystkie kroki</span>
+        </div>
+
+        <div class="schematic-box">
+          <svg id="breadboard-svg" viewBox="0 0 920 430" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Interaktywny schemat połączeń na płytce stykowej 830 pól"></svg>
+        </div>
+
+        <div id="wire-steps-list" class="steps-list"></div>
+
+        <div class="code-block-wrap">
+          <div class="code-header">
+            <span id="code-title-label">Szkic Arduino / ESP32 (.ino)</span>
+            <button type="button" id="btn-copy-code" class="btn btn-sm">Kopiuj kod .ino</button>
+          </div>
+          <pre id="arduino-code-pre">// Wybierz element lub napisz cel projektu, aby wygenerować gotowy kod .ino</pre>
+        </div>
+      </div>
+
+      <!-- TAB 3: Full 35-Component Kit Catalog + Live USB Serial Arduino/ESP32 Probe -->
+      <div id="tab-pane-catalog" class="tab-pane" role="tabpanel">
+        <div class="telemetry-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+            <div>
+              <strong style="font-size:0.9rem;">Sonda USB Serial na żywo (Arduino Uno / ESP32)</strong>
+              <div style="font-size:0.78rem; color:var(--ink-secondary);">Podgląd napięć analogowych na płytce stykowej, stanów cyfrowych i skanera I2C.</div>
+            </div>
+            <div style="display:flex; gap:0.4rem; align-items:center; flex-wrap:wrap;">
+              <select id="select-serial-port" aria-label="Port USB Serial"></select>
+              <button type="button" id="btn-serial-connect" class="btn btn-sm btn-primary">Połącz sondę</button>
+              <a href="/api/firmware/probe" class="btn btn-sm" download="breadboard_probe.ino">Pobierz probe.ino</a>
+            </div>
+          </div>
+          <div id="telemetry-meters" class="voltage-grid"></div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; margin-bottom:0.7rem; flex-wrap:wrap;">
+          <strong style="font-size:0.9rem;">Pełna zawartość zestawu RFID UNO + ESP32</strong>
+          <input type="text" id="catalog-search-input" placeholder="Szukaj elementu (np. przekaźnik, LM35, 74HC595)..." style="min-width:240px;" />
+        </div>
+        <div id="catalog-grid" class="catalog-grid"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- AI Engine Settings Modal (Local CV+ML, Ollama Vision, Gemini Vision, OpenAI Vision) -->
+  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+    <div class="modal-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.9rem;">
+        <h2 id="settings-modal-title" style="margin:0; font-size:1.05rem;">Konfiguracja Silnika Wizyjnego AI</h2>
+        <button type="button" id="btn-close-settings" class="btn btn-sm">Zamknij</button>
+      </div>
+
+      <div class="form-row">
+        <label for="cfg-mode">Tryb rozpoznawania i planowania</label>
+        <select id="cfg-mode">
+          <option value="auto">Automatyczny (Gemini / OpenAI / Ollama VLM &rarr; Lokalny CV+ML)</option>
+          <option value="local_ml">100% Lokalny OpenCV + RandomForest/Few-Shot ML (Offline, 0 kluczy)</option>
+          <option value="ollama">Lokalny model VLM przez Ollama (np. qwen3-vl:4b / gemma3 / llava)</option>
+          <option value="gemini">Google Gemini Flash Vision API (detekcja ramek 2D + VLM)</option>
+          <option value="openai">OpenAI GPT-4o / Lokalny serwer kompatybilny z OpenAI (LM Studio)</option>
+        </select>
+      </div>
+
+      <div class="form-row">
+        <label for="cfg-ollama-url">Adres lokalnego serwera Ollama</label>
+        <input type="text" id="cfg-ollama-url" value="http://127.0.0.1:11434" />
+      </div>
+
+      <div class="form-row">
+        <label for="cfg-ollama-model">Model wizyjny Ollama (np. <code>qwen3-vl:4b</code>, <code>gemma3:4b</code>, <code>llava</code>)</label>
+        <input type="text" id="cfg-ollama-model" value="qwen3-vl:4b" />
+      </div>
+
+      <div class="form-row">
+        <label for="cfg-gemini-key">Klucz Google Gemini API (opcjonalnie)</label>
+        <input type="password" id="cfg-gemini-key" placeholder="AIza..." />
+      </div>
+
+      <div class="form-row">
+        <label for="cfg-openai-key">Klucz OpenAI API (opcjonalnie)</label>
+        <input type="password" id="cfg-openai-key" placeholder="sk-..." />
+      </div>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:1rem;">
+        <span id="ml-samples-info" class="mono-badge">Własne próbki ML: 0</span>
+        <button type="button" id="btn-save-settings" class="btn btn-primary">Zapisz ustawienia AI</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=3"></script>
+</body>
+</html>
