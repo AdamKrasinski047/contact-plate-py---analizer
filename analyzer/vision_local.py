@@ -22,6 +22,7 @@ import cv2
 import numpy as np
 
 from analyzer.catalog import CATALOG_BY_ID, COMPONENTS
+from analyzer.clip_engine import get_clip_engine
 
 BASE_DIR = Path(__file__).resolve().parent
 MODELS_DIR = BASE_DIR / "models"
@@ -229,6 +230,7 @@ class LocalKitVisionEngine:
         self.prototypes: dict[str, np.ndarray] = {}
         self.custom_X: list[np.ndarray] = []
         self.custom_y: list[str] = []
+        self.last_engine = "opencv_rf"
         self._load_models()
 
     def _load_models(self) -> None:
@@ -256,6 +258,7 @@ class LocalKitVisionEngine:
             raise ValueError(f"Nieznany identyfikator elementu: {component_id}")
 
         MODELS_DIR.mkdir(parents=True, exist_ok=True)
+        clip_count = get_clip_engine().teach(bgr, component_id)
         # Add original + slight horizontal flip & brightness jitter for instant robustness
         variants = [
             bgr,
@@ -279,11 +282,20 @@ class LocalKitVisionEngine:
             "saved_component_id": component_id,
             "total_custom_samples": len(self.custom_y),
             "samples_for_component": counts[component_id],
+            "clip_samples_for_component": clip_count,
         }
 
     def classify_component(self, bgr: np.ndarray, top_k: int = 3) -> tuple[list[tuple[str, float]], list[int]]:
         """Classify a single component held in front of the camera."""
         _, box = isolate_foreground_roi(bgr)
+
+        # Preferowany tor: osadzenia CLIP + głowica wytrenowana na zdjęciach z internetu (patrz clip_engine.py).
+        clip_ranked = get_clip_engine().classify(bgr, top_k=top_k)
+        if clip_ranked:
+            self.last_engine = "clip"
+            return clip_ranked, box
+        self.last_engine = "opencv_rf"
+
         feat = extract_visual_features(bgr)
         scores: dict[str, float] = {c.id: 0.01 for c in COMPONENTS}
 

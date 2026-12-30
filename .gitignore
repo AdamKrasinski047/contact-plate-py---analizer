@@ -6,3 +6,5 @@ venv/
 .env
 analyzer/models/custom_samples.npz
 analyzer/models/yolo_runs/
+data/web_images/*/
+data/embeddings_cache.npz

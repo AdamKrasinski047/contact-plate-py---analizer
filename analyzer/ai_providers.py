@@ -253,6 +253,14 @@ async def identify_shown_component(
             "a pokażę Ci krok po kroku gdzie wpiąć każdy kabelek na płytce stykowej!"
         )
 
+    if backend == "local_ml" and confidence < 0.45 and len(local_ranked) > 1:
+        alt_spec = CATALOG_BY_ID[local_ranked[1][0]]
+        ai_speech = (
+            f"Hmm, nie jestem pewien. Najbardziej wygląda to na {spec.name_pl}, "
+            f"ale może to być też {alt_spec.name_pl}. Pokaż element z bliska, na jednolitym tle, "
+            "albo kliknij właściwy element i dodaj zdjęcie do nauki."
+        )
+
     alternatives = [
         {
             "component_id": cid,
@@ -265,6 +273,7 @@ async def identify_shown_component(
 
     return {
         "backend_used": backend,
+        "local_engine": VISION_ENGINE.last_engine,
         "component_id": chosen_id,
         "confidence": confidence,
         "box_2d": box_2d,

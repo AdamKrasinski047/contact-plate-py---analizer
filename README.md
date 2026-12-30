@@ -50,3 +50,18 @@ Aplikacja automatycznie wykryje działającą lokalnie Ollamę (możesz też prz
 ```bash
 pytest -q
 ```
+
+## Jak działa rozpoznawanie (CLIP) i jak je poprawiać
+
+1. Kadr z kamery → model **CLIP** (ViT-B/32) zamienia go na wektor 512 liczb.
+2. Wynik łączymy z trzech źródeł: **głowica LogisticRegression** (wytrenowana na ok. 4,5 tys. zdjęć z internetu + miniaturach zestawu z augmentacją), **zero-shot** (podobieństwo do opisów tekstowych) oraz **Twoje własne zdjęcia** z przycisku „Naucz” (najwyższy priorytet).
+3. Gdy pewność < 45%, asystent mówi, że nie jest pewien i podaje dwie najbardziej prawdopodobne opcje.
+4. Pierwsze uruchomienie pobiera model CLIP (~600 MB) z Hugging Face. Bez `torch` aplikacja używa starego klasyfikatora OpenCV.
+
+Powiększanie bazy i ponowny trening:
+```bash
+python scripts/download_dataset.py --per-class 150   # Wikimedia Commons + Openverse (licencje w data/web_images/manifest.jsonl)
+python scripts/train_clip.py                         # czyści błędne etykiety, wypisuje dokładność na zdjęciach testowych
+```
+Wyniki treningu (zdjęcia testowe, niewidziane przez model): top-1 76%, top-3 94% (stary klasyfikator: 3%).
+Klasy z małą liczbą zdjęć w sieci (joystick, 74HC595, przekaźnik, DHT11) najlepiej poprawić przyciskiem „Naucz” własnymi zdjęciami.
